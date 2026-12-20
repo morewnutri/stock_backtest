@@ -8,7 +8,8 @@ import pandas as pd
 from .engine import run_backtest
 
 NAMES = {"t":"窄箱底仓做T", "swing":"箱体波段", "bounce":"反弹转趋势",
-         "core":"对照·同规则底仓", "hold":"对照·买入持有"}
+         "core":"对照·同规则底仓", "hold":"对照·买入持有",
+         "swing_fixed":"对照·波段固定上沿", "bounce_fixed":"对照·反弹不升级"}
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,7 @@ def _trail(h, st, rules):
 
 def callbacks(style, rules=None):
     """Return kwargs for run_backtest. State is reset by initialize on every run."""
-    if style not in NAMES:
+    if style not in ("t","swing","bounce","hold","core"):
         raise ValueError(f"策略可选 {list(NAMES)}")
     rules = rules or Rules()
     is_core = style in ("t","core")
@@ -154,16 +155,25 @@ def callbacks(style, rules=None):
                 ctx.order_target(s,0,reason=reason)
                 note(reason)
 
+            # Observe all eligible setups, regardless of inventory or subsequent execution.
+            if is_core:
+                regime = "窄箱内" if box and 0<=pos<=1 else "窄箱外"
+                signal = box and .03<=pos<=.33 and turn
+                enter = box and .1<=pos<=.6 and turn
+            elif style=="swing":
+                regime = "宽箱内" if box and 0<=pos<=1 else "宽箱外"
+                signal = enter = box and .05<=pos<=.30 and turn
+            else:
+                oversold = c/closes[-11]-1<=-.05 and c<ma20
+                regime = "超跌区" if oversold else "非超跌区"
+                signal = enter = (oversold and c/prev-1>=.01 and c>=closes[-4]
+                                  and h.low.iat[-1]>=h.low.iloc[-6:-1].min())
+            if not h.tradestatus.tail(41 if style=="swing" else 21).eq(1).all():
+                regime = "数据不足"
+            ctx.record(**{s+".收盘环境":regime, s+".允许新增":bool(ok),
+                          s+".形态信号":bool(ok and signal)})
             if not held:
-                signal = False
-                if is_core:
-                    signal = box and .1<=pos<=.6 and turn
-                elif style=="swing":
-                    signal = box and .05<=pos<=.30 and turn
-                elif style=="bounce":
-                    signal = (c/closes[-11]-1<=-.05 and c/prev-1>=.01 and c>=closes[-4]
-                              and c<ma20 and h.low.iat[-1]>=h.low.iloc[-6:-1].min())
-                if not (ok and signal):
+                if not (ok and enter):
                     note("未达形态" if ok else "暂停新增")
                     continue
                 if style=="bounce":
@@ -201,7 +211,7 @@ def callbacks(style, rules=None):
                     st.trim_to = None
                     size = min(held//100, int(ctx.portfolio.total_value*rules.overlay/
                                                len(ctx.stocks)/c/100))*100
-                    if style=="t" and size and ok and box and .03<=pos<=.33 and turn:
+                    if style=="t" and size and ok and signal:
                         ctx.order(s,size,limit_price=min(c*1.01,bottom+.40*(top-bottom)),reason="做T·开盘加仓")
                         note("申请做T")
                     else:
