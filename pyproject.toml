@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stock-backtest-cn"
+version = "0.1.0"
+description = "A-share daily event backtesting for Colab"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "pandas>=2.0", "matplotlib>=3.7"]
+
+[project.optional-dependencies]
+online = ["baostock>=0.8.9"]
+
+[tool.setuptools]
+packages = ["stock_backtest"]
